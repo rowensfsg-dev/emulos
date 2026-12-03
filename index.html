@@ -4,8 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Browser x86 OS Emulator</title>
-    <!-- Load the v86 x86 Emulator Library -->
-    <script src="https://copy.sh/v86/build/libv86.js"></script>
+    <!-- Load v86 from jsDelivr CDN (CORS-enabled) -->
+    <script src="https://cdn.jsdelivr.net/npm/v86@latest/build/libv86.js"></script>
     <style>
         body {
             background-color: #121212;
@@ -57,7 +57,6 @@
         input[type="file"] {
             display: none;
         }
-        /* Fixed dimensions prevent the container from collapsing */
         #screen_container {
             width: 640px;
             height: 400px;
@@ -71,20 +70,17 @@
             align-items: center;
             justify-content: center;
         }
-        /* v86 text-mode display */
         #screen_container div {
             white-space: pre;
             font: 14px monospace;
             line-height: 14px;
             color: #fff;
         }
-        /* v86 graphical-mode display */
         #screen_container canvas {
             width: 100% !important;
             height: 100% !important;
             object-fit: contain;
         }
-        /* On-screen Debug Console */
         .console-wrapper {
             width: 640px;
             margin-top: 15px;
@@ -124,13 +120,12 @@
 <body>
 
     <h1>Web x86 OS Emulator</h1>
-    <p>Boots an x86 operating system in your browser via WebAssembly. Upload a FreeDOS or custom disk image (.img / .iso) below.</p>
+    <p>Boots an x86 operating system in your browser via WebAssembly. Upload your FreeDOS or custom disk image (.img / .iso) below.</p>
     
     <div id="status-bar">Status: Ready</div>
 
     <div class="controls">
-        <button id="boot-freedos">Boot Online FreeDOS</button>
-        <label class="file-label">
+        <label class="file-label" style="border-color: #4af626;">
             Upload Local Image (.img / .iso)
             <input type="file" id="disk-upload" accept=".img,.iso,.bin">
         </label>
@@ -140,7 +135,7 @@
 
     <!-- Emulator Display -->
     <div id="screen_container">
-        <div style="white-space: pre; font: 14px monospace; line-height: 14px"></div>
+        <div style="white-space: pre; font: 14px monospace; line-height: 14px">Upload a bootable .img or .iso file above to start...</div>
     </div>
 
     <!-- Built-in Debug Console -->
@@ -157,7 +152,9 @@
         const statusBar = document.getElementById("status-bar");
         const debugConsole = document.getElementById("debug-console");
 
-        // Custom logger that prints to the on-screen console
+        // Using jsDelivr CDN which supports cross-origin requests on GitHub Pages
+        const CDN_BASE = "https://cdn.jsdelivr.net/npm/v86@latest";
+
         function logToScreen(message, type = "info") {
             const line = document.createElement("div");
             const time = new Date().toLocaleTimeString();
@@ -167,7 +164,6 @@
             debugConsole.scrollTop = debugConsole.scrollHeight;
         }
 
-        // Intercept browser console errors and warnings so they appear on screen
         const origError = console.error;
         console.error = function(...args) {
             logToScreen("ERROR: " + args.join(" "), "error");
@@ -179,10 +175,7 @@
             origWarn.apply(console, args);
         };
         window.addEventListener("error", (e) => {
-            logToScreen(`UNCAUGHT ERROR: ${e.message} (${e.filename}:${e.lineno})`, "error");
-        });
-        window.addEventListener("unhandledrejection", (e) => {
-            logToScreen(`NETWORK/PROMISE ERROR: ${e.reason}`, "error");
+            logToScreen(`UNCAUGHT ERROR: ${e.message}`, "error");
         });
 
         document.getElementById("clear-console").addEventListener("click", () => {
@@ -194,12 +187,11 @@
             logToScreen(msg, "info");
         }
 
-        // Check if external v86 files are reachable before starting
         async function verifyExternalFiles() {
             const urls = [
-                "https://copy.sh/v86/build/v86.wasm",
-                "https://copy.sh/v86/bios/seabios.bin",
-                "https://copy.sh/v86/bios/vgabios.bin"
+                `${CDN_BASE}/build/v86.wasm`,
+                `${CDN_BASE}/bios/seabios.bin`,
+                `${CDN_BASE}/bios/vgabios.bin`
             ];
             for (const url of urls) {
                 try {
@@ -215,9 +207,9 @@
             }
         }
 
-        async function startEmulator(customBuffer = null, fileName = "") {
+        async function startEmulator(customBuffer, fileName) {
             if (typeof V86 === "undefined") {
-                logToScreen("CRITICAL: libv86.js failed to load! Check your network or adblocker.", "error");
+                logToScreen("CRITICAL: libv86.js failed to load from jsDelivr.", "error");
                 updateStatus("Error: Emulator library missing.");
                 return;
             }
@@ -231,42 +223,34 @@
             container.innerHTML = '<div style="white-space: pre; font: 14px monospace; line-height: 14px"></div>';
 
             updateStatus("Initializing emulator...");
-            await verifyExternalFiles();
 
             const config = {
-                wasm_path: "https://copy.sh/v86/build/v86.wasm",
+                wasm_path: `${CDN_BASE}/build/v86.wasm`,
                 memory_size: 256 * 1024 * 1024,
                 vga_memory_size: 8 * 1024 * 1024,
                 screen_container: container,
                 bios: {
-                    url: "https://copy.sh/v86/bios/seabios.bin",
+                    url: `${CDN_BASE}/bios/seabios.bin`,
                 },
                 vga_bios: {
-                    url: "https://copy.sh/v86/bios/vgabios.bin",
+                    url: `${CDN_BASE}/bios/vgabios.bin`,
                 },
                 boot_order: 0x123,
                 autostart: true,
             };
 
-            if (customBuffer) {
-                const sizeMB = (customBuffer.byteLength / (1024 * 1024)).toFixed(2);
-                updateStatus(`Booting custom image: ${fileName} (${sizeMB} MB)`);
-                
-                if (fileName.endsWith(".iso")) {
-                    logToScreen("Mounting image as CD-ROM (cdrom)...", "info");
-                    config.cdrom = { buffer: customBuffer };
-                } else if (customBuffer.byteLength > 2880 * 1024) {
-                    logToScreen("Mounting image (>2.88MB) as Hard Drive (hda)...", "info");
-                    config.hda = { buffer: customBuffer };
-                } else {
-                    logToScreen("Mounting image (<=2.88MB) as Floppy Disk (fda)...", "info");
-                    config.fda = { buffer: customBuffer };
-                }
+            const sizeMB = (customBuffer.byteLength / (1024 * 1024)).toFixed(2);
+            updateStatus(`Booting image: ${fileName} (${sizeMB} MB)`);
+            
+            if (fileName.endsWith(".iso")) {
+                logToScreen("Mounting image as CD-ROM (cdrom)...", "info");
+                config.cdrom = { buffer: customBuffer };
+            } else if (customBuffer.byteLength > 2880 * 1024) {
+                logToScreen("Mounting image (>2.88MB) as Hard Drive (hda)...", "info");
+                config.hda = { buffer: customBuffer };
             } else {
-                updateStatus("Downloading & booting online FreeDOS...");
-                config.fda = {
-                    url: "https://copy.sh/v86/images/freedos722.img",
-                };
+                logToScreen("Mounting image (<=2.88MB) as Floppy Disk (fda)...", "info");
+                config.fda = { buffer: customBuffer };
             }
 
             try {
@@ -282,28 +266,11 @@
                     logToScreen("Event fired: emulator-started! CPU is running.", "success");
                 });
 
-                emulator.add_listener("download-progress", function(e) {
-                    if (e.lengthComputable) {
-                        const pct = Math.round((e.loaded / e.total) * 100);
-                        if (pct % 25 === 0) {
-                            logToScreen(`Downloading ${e.file_name}: ${pct}%`, "info");
-                        }
-                    }
-                });
-
-                emulator.add_listener("download-error", function(e) {
-                    logToScreen(`Download failed for ${e.file_name}`, "error");
-                });
-
             } catch (err) {
                 logToScreen("Exception starting V86: " + err.message, "error");
                 updateStatus("Error: " + err.message);
             }
         }
-
-        document.getElementById("boot-freedos").addEventListener("click", () => {
-            startEmulator();
-        });
 
         document.getElementById("disk-upload").addEventListener("change", function(e) {
             const file = e.target.files[0];
@@ -316,7 +283,7 @@
                 startEmulator(event.target.result, file.name.toLowerCase());
             };
             reader.onerror = function() {
-                logToScreen("FileReader error: Could not read file from Chromebook.", "error");
+                logToScreen("FileReader error: Could not read file.", "error");
                 updateStatus("Error reading local file.");
             };
             reader.readAsArrayBuffer(file);
@@ -336,9 +303,10 @@
             }
         });
 
-        window.onload = () => {
-            logToScreen("Page loaded. Checking environment...", "info");
-            startEmulator();
+        window.onload = async () => {
+            logToScreen("Page loaded. Verifying CDN files...", "info");
+            await verifyExternalFiles();
+            logToScreen("Ready! Upload your FD14BOOT.img file to boot.", "success");
         };
     </script>
 </body>
