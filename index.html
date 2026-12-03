@@ -98,6 +98,10 @@
             font-family: monospace;
             color: #aaa;
         }
+        .console-buttons {
+            display: flex;
+            gap: 5px;
+        }
         #debug-console {
             width: 100%;
             height: 160px;
@@ -142,7 +146,10 @@
     <div class="console-wrapper">
         <div class="console-header">
             <span>DEBUG CONSOLE</span>
-            <button id="clear-console" style="padding: 2px 8px; font-size: 11px;">Clear</button>
+            <div class="console-buttons">
+                <button id="copy-console" style="padding: 2px 8px; font-size: 11px;">Copy</button>
+                <button id="clear-console" style="padding: 2px 8px; font-size: 11px;">Clear</button>
+            </div>
         </div>
         <div id="debug-console"></div>
     </div>
@@ -152,7 +159,6 @@
         const statusBar = document.getElementById("status-bar");
         const debugConsole = document.getElementById("debug-console");
 
-        // Using jsDelivr CDN which supports cross-origin requests on GitHub Pages
         const CDN_BASE = "https://cdn.jsdelivr.net/npm/v86@latest";
 
         function logToScreen(message, type = "info") {
@@ -180,6 +186,16 @@
 
         document.getElementById("clear-console").addEventListener("click", () => {
             debugConsole.innerHTML = "";
+        });
+
+        // Copy console text to clipboard feature
+        document.getElementById("copy-console").addEventListener("click", () => {
+            const textToCopy = debugConsole.innerText;
+            navigator.clipboard.writeText(textToCopy).then(() => {
+                logToScreen("Console logs copied to clipboard!", "success");
+            }).catch(err => {
+                logToScreen("Failed to copy logs: " + err, "error");
+            });
         });
 
         function updateStatus(msg) {
@@ -306,7 +322,7 @@
         window.onload = async () => {
             logToScreen("Page loaded. Verifying CDN files...", "info");
             await verifyExternalFiles();
-            logToScreen("Ready! Upload your FD14BOOT.img file to boot.", "success");
+            logToScreen("Ready! Upload your disk image file to boot.", "success");
         };
     </script>
 </body>
