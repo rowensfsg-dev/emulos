@@ -57,7 +57,7 @@
         input[type="file"] {
             display: none;
         }
-        /* Fixed dimensions prevent the container from collapsing into a dot */
+        /* Fixed dimensions prevent the container from collapsing */
         #screen_container {
             width: 640px;
             height: 400px;
@@ -84,6 +84,41 @@
             height: 100% !important;
             object-fit: contain;
         }
+        /* On-screen Debug Console */
+        .console-wrapper {
+            width: 640px;
+            margin-top: 15px;
+        }
+        .console-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: #1e1e1e;
+            padding: 6px 12px;
+            border: 1px solid #333;
+            border-bottom: none;
+            border-radius: 6px 6px 0 0;
+            font-size: 12px;
+            font-family: monospace;
+            color: #aaa;
+        }
+        #debug-console {
+            width: 100%;
+            height: 160px;
+            background-color: #0a0a0a;
+            border: 1px solid #333;
+            border-radius: 0 0 6px 6px;
+            padding: 10px;
+            box-sizing: border-box;
+            overflow-y: auto;
+            font-family: monospace;
+            font-size: 12px;
+            line-height: 1.4;
+        }
+        .log-info { color: #8be9fd; }
+        .log-warn { color: #f1fa8c; }
+        .log-error { color: #ff5555; font-weight: bold; }
+        .log-success { color: #50fa7b; }
     </style>
 </head>
 <body>
@@ -108,29 +143,99 @@
         <div style="white-space: pre; font: 14px monospace; line-height: 14px"></div>
     </div>
 
+    <!-- Built-in Debug Console -->
+    <div class="console-wrapper">
+        <div class="console-header">
+            <span>DEBUG CONSOLE</span>
+            <button id="clear-console" style="padding: 2px 8px; font-size: 11px;">Clear</button>
+        </div>
+        <div id="debug-console"></div>
+    </div>
+
     <script>
         let emulator = null;
         const statusBar = document.getElementById("status-bar");
+        const debugConsole = document.getElementById("debug-console");
+
+        // Custom logger that prints to the on-screen console
+        function logToScreen(message, type = "info") {
+            const line = document.createElement("div");
+            const time = new Date().toLocaleTimeString();
+            line.className = "log-" + type;
+            line.textContent = `[${time}] ${message}`;
+            debugConsole.appendChild(line);
+            debugConsole.scrollTop = debugConsole.scrollHeight;
+        }
+
+        // Intercept browser console errors and warnings so they appear on screen
+        const origError = console.error;
+        console.error = function(...args) {
+            logToScreen("ERROR: " + args.join(" "), "error");
+            origError.apply(console, args);
+        };
+        const origWarn = console.warn;
+        console.warn = function(...args) {
+            logToScreen("WARN: " + args.join(" "), "warn");
+            origWarn.apply(console, args);
+        };
+        window.addEventListener("error", (e) => {
+            logToScreen(`UNCAUGHT ERROR: ${e.message} (${e.filename}:${e.lineno})`, "error");
+        });
+        window.addEventListener("unhandledrejection", (e) => {
+            logToScreen(`NETWORK/PROMISE ERROR: ${e.reason}`, "error");
+        });
+
+        document.getElementById("clear-console").addEventListener("click", () => {
+            debugConsole.innerHTML = "";
+        });
 
         function updateStatus(msg) {
             statusBar.textContent = "Status: " + msg;
+            logToScreen(msg, "info");
         }
 
-        function startEmulator(customBuffer = null, fileName = "") {
-            // Stop existing instance if running
+        // Check if external v86 files are reachable before starting
+        async function verifyExternalFiles() {
+            const urls = [
+                "https://copy.sh/v86/build/v86.wasm",
+                "https://copy.sh/v86/bios/seabios.bin",
+                "https://copy.sh/v86/bios/vgabios.bin"
+            ];
+            for (const url of urls) {
+                try {
+                    const res = await fetch(url, { method: "HEAD" });
+                    if (!res.ok) {
+                        logToScreen(`Failed to reach ${url} (HTTP ${res.status})`, "error");
+                    } else {
+                        logToScreen(`Verified OK: ${url}`, "success");
+                    }
+                } catch (err) {
+                    logToScreen(`Blocked or CORS error fetching ${url}: ${err.message}`, "error");
+                }
+            }
+        }
+
+        async function startEmulator(customBuffer = null, fileName = "") {
+            if (typeof V86 === "undefined") {
+                logToScreen("CRITICAL: libv86.js failed to load! Check your network or adblocker.", "error");
+                updateStatus("Error: Emulator library missing.");
+                return;
+            }
+
             if (emulator) {
+                logToScreen("Stopping previous emulator instance...", "warn");
                 emulator.stop();
             }
 
-            // Reset screen container inner text div
             const container = document.getElementById("screen_container");
             container.innerHTML = '<div style="white-space: pre; font: 14px monospace; line-height: 14px"></div>';
 
             updateStatus("Initializing emulator...");
+            await verifyExternalFiles();
 
             const config = {
                 wasm_path: "https://copy.sh/v86/build/v86.wasm",
-                memory_size: 256 * 1024 * 1024, // 256 MB RAM for modern DOS/OS images
+                memory_size: 256 * 1024 * 1024,
                 vga_memory_size: 8 * 1024 * 1024,
                 screen_container: container,
                 bios: {
@@ -139,62 +244,84 @@
                 vga_bios: {
                     url: "https://copy.sh/v86/bios/vgabios.bin",
                 },
-                boot_order: 0x123, // Check floppy, hard drive, CD-ROM in order
+                boot_order: 0x123,
                 autostart: true,
             };
 
             if (customBuffer) {
-                updateStatus("Booting custom image: " + fileName);
+                const sizeMB = (customBuffer.byteLength / (1024 * 1024)).toFixed(2);
+                updateStatus(`Booting custom image: ${fileName} (${sizeMB} MB)`);
+                
                 if (fileName.endsWith(".iso")) {
+                    logToScreen("Mounting image as CD-ROM (cdrom)...", "info");
                     config.cdrom = { buffer: customBuffer };
                 } else if (customBuffer.byteLength > 2880 * 1024) {
-                    // Larger images mounted as hard drive (hda)
+                    logToScreen("Mounting image (>2.88MB) as Hard Drive (hda)...", "info");
                     config.hda = { buffer: customBuffer };
                 } else {
-                    // Small images mounted as floppy (fda)
+                    logToScreen("Mounting image (<=2.88MB) as Floppy Disk (fda)...", "info");
                     config.fda = { buffer: customBuffer };
                 }
             } else {
-                updateStatus("Downloading & booting FreeDOS...");
+                updateStatus("Downloading & booting online FreeDOS...");
                 config.fda = {
                     url: "https://copy.sh/v86/images/freedos722.img",
                 };
             }
 
             try {
+                logToScreen("Creating new V86 instance...", "info");
                 emulator = new V86(config);
                 
                 emulator.add_listener("emulator-ready", function() {
+                    logToScreen("Event fired: emulator-ready!", "success");
                     updateStatus("Running (Click inside the black screen to type)");
                 });
+
+                emulator.add_listener("emulator-started", function() {
+                    logToScreen("Event fired: emulator-started! CPU is running.", "success");
+                });
+
+                emulator.add_listener("download-progress", function(e) {
+                    if (e.lengthComputable) {
+                        const pct = Math.round((e.loaded / e.total) * 100);
+                        if (pct % 25 === 0) {
+                            logToScreen(`Downloading ${e.file_name}: ${pct}%`, "info");
+                        }
+                    }
+                });
+
+                emulator.add_listener("download-error", function(e) {
+                    logToScreen(`Download failed for ${e.file_name}`, "error");
+                });
+
             } catch (err) {
+                logToScreen("Exception starting V86: " + err.message, "error");
                 updateStatus("Error: " + err.message);
-                console.error(err);
             }
         }
 
-        // Boot default FreeDOS on click
         document.getElementById("boot-freedos").addEventListener("click", () => {
             startEmulator();
         });
 
-        // Handle user uploading a local .img or .iso file from Chromebook
         document.getElementById("disk-upload").addEventListener("change", function(e) {
             const file = e.target.files[0];
             if (!file) return;
 
-            updateStatus("Reading file " + file.name + " (" + Math.round(file.size / 1024 / 1024) + " MB)...");
+            updateStatus("Reading local file: " + file.name + "...");
             const reader = new FileReader();
             reader.onload = function(event) {
+                logToScreen("File read into memory successfully.", "success");
                 startEmulator(event.target.result, file.name.toLowerCase());
             };
             reader.onerror = function() {
+                logToScreen("FileReader error: Could not read file from Chromebook.", "error");
                 updateStatus("Error reading local file.");
             };
             reader.readAsArrayBuffer(file);
         });
 
-        // Fullscreen toggle
         document.getElementById("fullscreen-btn").addEventListener("click", () => {
             const screen = document.getElementById("screen_container");
             if (screen.requestFullscreen) {
@@ -202,15 +329,17 @@
             }
         });
 
-        // Send Ctrl+Alt+Del
         document.getElementById("ctrl-alt-del").addEventListener("click", () => {
             if (emulator) {
+                logToScreen("Sent Ctrl+Alt+Del scancodes.", "info");
                 emulator.keyboard_send_scancodes([0x1d, 0x38, 0x53, 0x9d, 0xb8, 0xd3]);
             }
         });
 
-        // Auto-start FreeDOS when page loads
-        window.onload = () => startEmulator();
+        window.onload = () => {
+            logToScreen("Page loaded. Checking environment...", "info");
+            startEmulator();
+        };
     </script>
 </body>
 </html>
