@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Browser x86 / EXE Emulator</title>
+    <title>Browser x86 OS Emulator</title>
     <!-- Load the v86 x86 Emulator Library -->
     <script src="https://copy.sh/v86/build/libv86.js"></script>
     <style>
@@ -23,9 +23,15 @@
         }
         p {
             color: #aaa;
-            margin-bottom: 20px;
+            margin-bottom: 15px;
             text-align: center;
             max-width: 650px;
+        }
+        #status-bar {
+            color: #4af626;
+            font-family: monospace;
+            margin-bottom: 15px;
+            font-size: 14px;
         }
         .controls {
             display: flex;
@@ -51,30 +57,46 @@
         input[type="file"] {
             display: none;
         }
+        /* Fixed dimensions prevent the container from collapsing into a dot */
         #screen_container {
+            width: 640px;
+            height: 400px;
             border: 3px solid #333;
             border-radius: 8px;
             background-color: #000;
             box-shadow: 0 10px 30px rgba(0, 0, 0, 0.7);
             overflow: hidden;
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: center;
         }
-        /* v86 renders text in a div and graphics in a canvas */
+        /* v86 text-mode display */
         #screen_container div {
             white-space: pre;
             font: 14px monospace;
             line-height: 14px;
+            color: #fff;
+        }
+        /* v86 graphical-mode display */
+        #screen_container canvas {
+            width: 100% !important;
+            height: 100% !important;
+            object-fit: contain;
         }
     </style>
 </head>
 <body>
 
-    <h1>Web x86 / Classic .EXE Emulator</h1>
-    <p>Boots a lightweight x86 environment in your browser via WebAssembly. Load a FreeDOS/Windows disk image (.img/.iso) to run classic .exe software.</p>
+    <h1>Web x86 OS Emulator</h1>
+    <p>Boots a lightweight x86 operating system in your browser via WebAssembly. Upload a FreeDOS, KolibriOS, or custom disk image (.img / .iso) below.</p>
+    
+    <div id="status-bar">Status: Ready</div>
 
     <div class="controls">
-        <button id="boot-freedos">Boot FreeDOS (Default)</button>
+        <button id="boot-freedos">Boot Online FreeDOS</button>
         <label class="file-label">
-            Load Custom Disk Image (.img / .iso)
+            Upload Local Image (.img / .iso)
             <input type="file" id="disk-upload" accept=".img,.iso,.bin">
         </label>
         <button id="fullscreen-btn">Fullscreen</button>
@@ -84,11 +106,15 @@
     <!-- Emulator Display -->
     <div id="screen_container">
         <div style="white-space: pre; font: 14px monospace; line-height: 14px"></div>
-        <canvas style="display: none"></canvas>
     </div>
 
     <script>
         let emulator = null;
+        const statusBar = document.getElementById("status-bar");
+
+        function updateStatus(msg) {
+            statusBar.textContent = "Status: " + msg;
+        }
 
         function startEmulator(customBuffer = null, fileName = "") {
             // Stop existing instance if running
@@ -96,11 +122,17 @@
                 emulator.stop();
             }
 
+            // Reset screen container inner text div
+            const container = document.getElementById("screen_container");
+            container.innerHTML = '<div style="white-space: pre; font: 14px monospace; line-height: 14px"></div>';
+
+            updateStatus("Initializing emulator...");
+
             const config = {
                 wasm_path: "https://copy.sh/v86/build/v86.wasm",
                 memory_size: 64 * 1024 * 1024, // 64 MB RAM
                 vga_memory_size: 8 * 1024 * 1024,
-                screen_container: document.getElementById("screen_container"),
+                screen_container: container,
                 bios: {
                     url: "https://copy.sh/v86/bios/seabios.bin",
                 },
@@ -111,19 +143,32 @@
             };
 
             if (customBuffer) {
+                updateStatus("Booting custom image: " + fileName);
                 if (fileName.endsWith(".iso")) {
                     config.cdrom = { buffer: customBuffer };
+                } else if (customBuffer.byteLength > 2880 * 1024) {
+                    // Images larger than 2.88MB are treated as hard drives (hda) instead of floppies (fda)
+                    config.hda = { buffer: customBuffer };
                 } else {
                     config.fda = { buffer: customBuffer };
                 }
             } else {
-                // Default lightweight FreeDOS image hosted by v86
+                updateStatus("Downloading & booting FreeDOS...");
                 config.fda = {
                     url: "https://copy.sh/v86/images/freedos722.img",
                 };
             }
 
-            emulator = new V86(config);
+            try {
+                emulator = new V86(config);
+                
+                emulator.add_listener("emulator-ready", function() {
+                    updateStatus("Running (Click inside the black screen to type)");
+                });
+            } catch (err) {
+                updateStatus("Error: " + err.message);
+                console.error(err);
+            }
         }
 
         // Boot default FreeDOS on click
@@ -131,14 +176,18 @@
             startEmulator();
         });
 
-        // Handle user uploading a local .img or .iso containing .exe files
+        // Handle user uploading a local .img or .iso file from Chromebook
         document.getElementById("disk-upload").addEventListener("change", function(e) {
             const file = e.target.files[0];
             if (!file) return;
 
+            updateStatus("Reading file " + file.name + "...");
             const reader = new FileReader();
             reader.onload = function(event) {
                 startEmulator(event.target.result, file.name.toLowerCase());
+            };
+            reader.onerror = function() {
+                updateStatus("Error reading local file.");
             };
             reader.readAsArrayBuffer(file);
         });
