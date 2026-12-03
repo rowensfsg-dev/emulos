@@ -89,7 +89,7 @@
 <body>
 
     <h1>Web x86 OS Emulator</h1>
-    <p>Boots a lightweight x86 operating system in your browser via WebAssembly. Upload a FreeDOS, KolibriOS, or custom disk image (.img / .iso) below.</p>
+    <p>Boots an x86 operating system in your browser via WebAssembly. Upload a FreeDOS or custom disk image (.img / .iso) below.</p>
     
     <div id="status-bar">Status: Ready</div>
 
@@ -130,7 +130,7 @@
 
             const config = {
                 wasm_path: "https://copy.sh/v86/build/v86.wasm",
-                memory_size: 64 * 1024 * 1024, // 64 MB RAM
+                memory_size: 256 * 1024 * 1024, // 256 MB RAM for modern DOS/OS images
                 vga_memory_size: 8 * 1024 * 1024,
                 screen_container: container,
                 bios: {
@@ -139,6 +139,7 @@
                 vga_bios: {
                     url: "https://copy.sh/v86/bios/vgabios.bin",
                 },
+                boot_order: 0x123, // Check floppy, hard drive, CD-ROM in order
                 autostart: true,
             };
 
@@ -147,9 +148,10 @@
                 if (fileName.endsWith(".iso")) {
                     config.cdrom = { buffer: customBuffer };
                 } else if (customBuffer.byteLength > 2880 * 1024) {
-                    // Images larger than 2.88MB are treated as hard drives (hda) instead of floppies (fda)
+                    // Larger images mounted as hard drive (hda)
                     config.hda = { buffer: customBuffer };
                 } else {
+                    // Small images mounted as floppy (fda)
                     config.fda = { buffer: customBuffer };
                 }
             } else {
@@ -181,7 +183,7 @@
             const file = e.target.files[0];
             if (!file) return;
 
-            updateStatus("Reading file " + file.name + "...");
+            updateStatus("Reading file " + file.name + " (" + Math.round(file.size / 1024 / 1024) + " MB)...");
             const reader = new FileReader();
             reader.onload = function(event) {
                 startEmulator(event.target.result, file.name.toLowerCase());
