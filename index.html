@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Browser x86 / EXE Emulator</title>
+    <!-- Load the v86 x86 Emulator Library -->
+    <script src="https://copy.sh/v86/build/libv86.js"></script>
+    <style>
+        body {
+            background-color: #121212;
+            color: #e0e0e0;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            margin: 0;
+            padding: 20px;
+        }
+        h1 {
+            margin-bottom: 5px;
+            color: #4af626;
+        }
+        p {
+            color: #aaa;
+            margin-bottom: 20px;
+            text-align: center;
+            max-width: 650px;
+        }
+        .controls {
+            display: flex;
+            gap: 12px;
+            margin-bottom: 15px;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+        button, .file-label {
+            background-color: #252526;
+            color: #fff;
+            border: 1px solid #444;
+            padding: 10px 16px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 14px;
+            transition: background 0.2s;
+        }
+        button:hover, .file-label:hover {
+            background-color: #37373d;
+            border-color: #4af626;
+        }
+        input[type="file"] {
+            display: none;
+        }
+        #screen_container {
+            border: 3px solid #333;
+            border-radius: 8px;
+            background-color: #000;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.7);
+            overflow: hidden;
+        }
+        /* v86 renders text in a div and graphics in a canvas */
+        #screen_container div {
+            white-space: pre;
+            font: 14px monospace;
+            line-height: 14px;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>Web x86 / Classic .EXE Emulator</h1>
+    <p>Boots a lightweight x86 environment in your browser via WebAssembly. Load a FreeDOS/Windows disk image (.img/.iso) to run classic .exe software.</p>
+
+    <div class="controls">
+        <button id="boot-freedos">Boot FreeDOS (Default)</button>
+        <label class="file-label">
+            Load Custom Disk Image (.img / .iso)
+            <input type="file" id="disk-upload" accept=".img,.iso,.bin">
+        </label>
+        <button id="fullscreen-btn">Fullscreen</button>
+        <button id="ctrl-alt-del">Send Ctrl+Alt+Del</button>
+    </div>
+
+    <!-- Emulator Display -->
+    <div id="screen_container">
+        <div style="white-space: pre; font: 14px monospace; line-height: 14px"></div>
+        <canvas style="display: none"></canvas>
+    </div>
+
+    <script>
+        let emulator = null;
+
+        function startEmulator(customBuffer = null, fileName = "") {
+            // Stop existing instance if running
+            if (emulator) {
+                emulator.stop();
+            }
+
+            const config = {
+                wasm_path: "https://copy.sh/v86/build/v86.wasm",
+                memory_size: 64 * 1024 * 1024, // 64 MB RAM
+                vga_memory_size: 8 * 1024 * 1024,
+                screen_container: document.getElementById("screen_container"),
+                bios: {
+                    url: "https://copy.sh/v86/bios/seabios.bin",
+                },
+                vga_bios: {
+                    url: "https://copy.sh/v86/bios/vgabios.bin",
+                },
+                autostart: true,
+            };
+
+            if (customBuffer) {
+                if (fileName.endsWith(".iso")) {
+                    config.cdrom = { buffer: customBuffer };
+                } else {
+                    config.fda = { buffer: customBuffer };
+                }
+            } else {
+                // Default lightweight FreeDOS image hosted by v86
+                config.fda = {
+                    url: "https://copy.sh/v86/images/freedos722.img",
+                };
+            }
+
+            emulator = new V86(config);
+        }
+
+        // Boot default FreeDOS on click
+        document.getElementById("boot-freedos").addEventListener("click", () => {
+            startEmulator();
+        });
+
+        // Handle user uploading a local .img or .iso containing .exe files
+        document.getElementById("disk-upload").addEventListener("change", function(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(event) {
+                startEmulator(event.target.result, file.name.toLowerCase());
+            };
+            reader.readAsArrayBuffer(file);
+        });
+
+        // Fullscreen toggle
+        document.getElementById("fullscreen-btn").addEventListener("click", () => {
+            const screen = document.getElementById("screen_container");
+            if (screen.requestFullscreen) {
+                screen.requestFullscreen();
+            }
+        });
+
+        // Send Ctrl+Alt+Del
+        document.getElementById("ctrl-alt-del").addEventListener("click", () => {
+            if (emulator) {
+                emulator.keyboard_send_scancodes([0x1d, 0x38, 0x53, 0x9d, 0xb8, 0xd3]);
+            }
+        });
+
+        // Auto-start FreeDOS when page loads
+        window.onload = () => startEmulator();
+    </script>
+</body>
+</html>
