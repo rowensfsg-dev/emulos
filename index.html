@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Browser x86 OS Emulator - Deep Debug</title>
+    <title>Browser x86 OS Emulator</title>
     <!-- Load v86 from jsDelivr CDN -->
     <script src="https://cdn.jsdelivr.net/npm/v86@latest/build/libv86.js"></script>
     <style>
@@ -67,11 +67,19 @@
             overflow: hidden;
             position: relative;
         }
+        /* Fixed text screen styling so emulated text renders visibly */
         #screen_container > div {
             white-space: pre;
-            font: 14px monospace;
-            line-height: 16px;
-            color: #fff;
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 15px;
+            line-height: 18px;
+            color: #00ff00 !important;
+            background-color: #000000;
+            padding: 10px;
+            width: 100%;
+            height: 100%;
+            box-sizing: border-box;
+            overflow: hidden;
         }
         #screen_container > canvas {
             display: block;
@@ -118,8 +126,8 @@
 </head>
 <body>
 
-    <h1>Web x86 OS Emulator (Deep Debug)</h1>
-    <p>Upload your FreeDOS or custom disk image (.img / .iso) below to track execution in the debug console.</p>
+    <h1>Web x86 OS Emulator</h1>
+    <p>Upload your FreeDOS or custom disk image (.img / .iso) below to boot in your browser.</p>
     
     <div id="status-bar">Status: Ready</div>
 
@@ -191,7 +199,7 @@
             const textDiv = container.querySelector("div");
             const canvas = container.querySelector("canvas");
             logToScreen(`[INSPECT] Text children count: ${textDiv.children.length}, text length: ${textDiv.textContent.length}`, "warn");
-            logToScreen(`[INSPECT] Canvas size: ${canvas.width}x${canvas.height}, display: ${getComputedStyle(canvas).display}`, "warn");
+            logToScreen(`[INSPECT] Text content snippet: "${textDiv.textContent.trim().slice(0, 40)}"`, "warn");
             if (emulator) {
                 logToScreen(`[INSPECT] Emulator running status: ${emulator.is_running()}`, "info");
             }
@@ -210,7 +218,7 @@
             ];
             for (const url of urls) {
                 try {
-                    const res = await fetch(url, { method: "HEAD" });
+                    await fetch(url, { method: "HEAD" });
                     logToScreen(`Verified OK: ${url}`, "success");
                 } catch (err) {
                     logToScreen(`Failed fetching ${url}: ${err.message}`, "error");
@@ -259,15 +267,11 @@
                 logToScreen("Calling new V86(config)...", "info");
                 emulator = new V86(config);
                 
-                // Deep Event Listeners
                 emulator.add_listener("emulator-ready", () => logToScreen("EVENT: emulator-ready fired", "success"));
                 emulator.add_listener("emulator-started", () => logToScreen("EVENT: emulator-started fired", "success"));
                 emulator.add_listener("screen-set-size-text", (e) => logToScreen(`EVENT: Text mode size set to ${e[0]}x${e[1]}`, "success"));
-                emulator.add_listener("screen-set-size-graphical", (e) => logToScreen(`EVENT: Graphical mode size set to ${e[0]}x${e[1]}`, "success"));
                 emulator.add_listener("cpu-exception", (e) => logToScreen(`CPU EXCEPTION: ${JSON.stringify(e)}`, "error"));
-                emulator.add_listener("shutdown", () => logToScreen("EVENT: Emulator shutdown triggered", "error"));
 
-                // Capture serial communication (SeaBIOS prints boot info here)
                 let serialLine = "";
                 emulator.add_listener("serial0-output-byte", (byte) => {
                     const char = String.fromCharCode(byte);
