@@ -70,14 +70,12 @@
             align-items: center;
             justify-content: center;
         }
-        /* v86 standard canvas layout */
         #screen_container canvas {
             width: 100% !important;
             height: 100% !important;
             object-fit: contain;
             display: block;
         }
-        /* v86 text layer fallback */
         #screen_container div {
             position: absolute;
             top: 0;
@@ -147,18 +145,15 @@
         <button id="ctrl-alt-del">Send Ctrl+Alt+Del</button>
     </div>
 
-    <!-- Standard v86 container structure -->
     <div id="screen_container" tabindex="0">
         <canvas></canvas>
         <div></div>
     </div>
 
-    <!-- Built-in Debug Console -->
     <div class="console-wrapper">
         <div class="console-header">
             <span>DEBUG CONSOLE</span>
             <div class="console-buttons">
-                <button id="screen-test-btn" style="padding: 2px 8px; font-size: 11px;">Screen Test</button>
                 <button id="copy-console" style="padding: 2px 8px; font-size: 11px;">Copy</button>
                 <button id="clear-console" style="padding: 2px 8px; font-size: 11px;">Clear</button>
             </div>
@@ -182,13 +177,11 @@
             debugConsole.scrollTop = debugConsole.scrollHeight;
         }
 
-        const origError = console.error;
-        console.error = function(...args) {
-            logToScreen("ERROR: " + args.join(" "), "error");
-            origError.apply(console, args);
-        };
         window.addEventListener("error", (e) => {
-            logToScreen(`UNCAUGHT ERROR: ${e.message}`, "error");
+            logToScreen(`GLOBAL ERROR: ${e.message} at ${e.filename}:${e.lineno}`, "error");
+        });
+        window.addEventListener("unhandledrejection", (e) => {
+            logToScreen(`PROMISE REJECTION: ${e.reason}`, "error");
         });
 
         document.getElementById("clear-console").addEventListener("click", () => {
@@ -201,60 +194,31 @@
             });
         });
 
-        document.getElementById("screen-test-btn").addEventListener("click", () => {
-            const canvas = document.querySelector("#screen_container canvas");
-            canvas.width = 640;
-            canvas.height = 400;
-            const ctx = canvas.getContext("2d");
-            ctx.fillStyle = "#002200";
-            ctx.fillRect(0, 0, 640, 400);
-            ctx.fillStyle = "#00ff00";
-            ctx.font = "18px monospace";
-            ctx.fillText("Canvas Renderer Active", 40, 60);
-            logToScreen("Canvas test drawn successfully.", "success");
-        });
-
         function updateStatus(msg) {
             statusBar.textContent = "Status: " + msg;
             logToScreen(msg, "info");
         }
 
-        async function verifyExternalFiles() {
-            const urls = [
-                `${CDN_BASE}/build/v86.wasm`,
-                `${CDN_BASE}/bios/seabios.bin`,
-                `${CDN_BASE}/bios/vgabios.bin`
-            ];
-            for (const url of urls) {
-                try {
-                    await fetch(url, { method: "HEAD" });
-                    logToScreen(`Verified OK: ${url}`, "success");
-                } catch (err) {
-                    logToScreen(`Failed fetching ${url}: ${err.message}`, "error");
-                }
-            }
-        }
-
         function startEmulator(customBuffer = null, fileName = "") {
             if (typeof V86 === "undefined") {
-                logToScreen("CRITICAL: libv86.js not loaded.", "error");
+                logToScreen("CRITICAL: libv86.js is not loaded.", "error");
                 return;
             }
 
             if (emulator) {
                 logToScreen("Stopping previous instance...", "warn");
-                emulator.stop();
+                try { emulator.stop(); } catch(err) {}
             }
 
             const container = document.getElementById("screen_container");
             container.innerHTML = '<canvas></canvas><div></div>';
 
-            updateStatus("Initializing emulator...");
+            updateStatus("Initializing emulator configuration...");
 
             const config = {
                 wasm_path: `${CDN_BASE}/build/v86.wasm`,
-                memory_size: 128 * 1024 * 1024,
-                vga_memory_size: 8 * 1024 * 1024,
+                memory_size: 64 * 1024 * 1024, // Reduced to 64MB for safer allocation
+                vga_memory_size: 4 * 1024 * 1024,
                 screen_container: container,
                 bios: { url: `${CDN_BASE}/bios/seabios.bin` },
                 vga_bios: { url: `${CDN_BASE}/bios/vgabios.bin` },
@@ -263,7 +227,7 @@
 
             if (customBuffer) {
                 const sizeMB = (customBuffer.byteLength / (1024 * 1024)).toFixed(2);
-                updateStatus(`Booting image: ${fileName} (${sizeMB} MB)`);
+                updateStatus(`Configuring image: ${fileName} (${sizeMB} MB)`);
                 if (fileName.endsWith(".iso")) {
                     config.cdrom = { buffer: customBuffer };
                 } else if (customBuffer.byteLength > 2880 * 1024) {
@@ -272,36 +236,24 @@
                     config.fda = { buffer: customBuffer };
                 }
             } else {
-                updateStatus("Booting SeaBIOS with no disk attached...");
+                updateStatus("Configuring SeaBIOS with no disk...");
             }
 
             try {
-                logToScreen("Calling new V86(config)...", "info");
+                logToScreen("Invoking new V86(config)...", "info");
+                
+                // Wrap in explicit try/catch to catch synchronous WASM instantiation throws
                 emulator = new V86(config);
                 
-                emulator.add_listener("emulator-ready", () => {
-                    logToScreen("EVENT: emulator-ready fired", "success");
-                    updateStatus("Running (Click inside screen to focus)");
-                    container.focus();
-                });
-                emulator.add_listener("emulator-started", () => logToScreen("EVENT: emulator-started fired", "success"));
-                emulator.add_listener("screen-set-size-text", (e) => logToScreen(`EVENT: Text mode size set to ${e[0]}x${e[1]}`, "success"));
-                emulator.add_listener("screen-set-size-graphical", (e) => logToScreen(`EVENT: Graphical mode size set to ${e[0]}x${e[1]}`, "success"));
+                logToScreen("V86 constructor returned successfully.", "success");
+
+                emulator.add_listener("emulator-ready", () => logToScreen("EVENT: emulator-ready", "success"));
+                emulator.add_listener("emulator-started", () => logToScreen("EVENT: emulator-started", "success"));
                 emulator.add_listener("cpu-exception", (e) => logToScreen(`CPU EXCEPTION: ${JSON.stringify(e)}`, "error"));
 
-                let serialLine = "";
-                emulator.add_listener("serial0-output-byte", (byte) => {
-                    const char = String.fromCharCode(byte);
-                    if (char === "\n") {
-                        if (serialLine.trim()) logToScreen("BIOS/SERIAL: " + serialLine.trim(), "warn");
-                        serialLine = "";
-                    } else {
-                        serialLine += char;
-                    }
-                });
-
             } catch (err) {
-                logToScreen("Exception during V86 instantiation: " + err.message, "error");
+                logToScreen("CRITICAL V86 EXCEPTION: " + err.message, "error");
+                console.error(err);
             }
         }
 
@@ -313,13 +265,13 @@
             const file = e.target.files[0];
             if (!file) return;
 
-            updateStatus("Reading local file: " + file.name + "...");
+            updateStatus("Reading file: " + file.name + "...");
             const reader = new FileReader();
             reader.onload = function(event) {
-                logToScreen("File read successfully into ArrayBuffer.", "success");
+                logToScreen("File read into ArrayBuffer successfully.", "success");
                 startEmulator(event.target.result, file.name.toLowerCase());
             };
-            reader.onerror = () => logToScreen("FileReader failed.", "error");
+            reader.onerror = () => logToScreen("FileReader error.", "error");
             reader.readAsArrayBuffer(file);
         });
 
@@ -329,15 +281,12 @@
 
         document.getElementById("ctrl-alt-del").addEventListener("click", () => {
             if (emulator) {
-                logToScreen("Sent Ctrl+Alt+Del scancodes.", "info");
                 emulator.keyboard_send_scancodes([0x1d, 0x38, 0x53, 0x9d, 0xb8, 0xd3]);
             }
         });
 
-        window.onload = async () => {
-            logToScreen("Page loaded. Verifying CDN files...", "info");
-            await verifyExternalFiles();
-            logToScreen("Ready! Click 'Boot BIOS Only' or upload an image.", "success");
+        window.onload = () => {
+            logToScreen("Page loaded. Ready to boot.", "success");
         };
     </script>
 </body>
