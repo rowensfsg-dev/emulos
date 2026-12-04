@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Browser x86 OS Emulator</title>
+    <title>Browser x86 OS Emulator - FreeDOS Installer Fix</title>
     <!-- Load v86 from jsDelivr npm CDN -->
     <script src="https://cdn.jsdelivr.net/npm/v86@latest/build/libv86.js"></script>
     <style>
@@ -122,13 +122,13 @@
 <body>
 
     <h1>Web x86 OS Emulator</h1>
-    <p>Upload your FreeDOS or custom disk image (.img / .iso) below.</p>
+    <p>Upload your FreeDOS installer image below. A 512MB virtual hard drive will be created for installation.</p>
     
     <div id="status-bar">Status: Ready</div>
 
     <div class="controls">
         <label class="file-label" style="border-color: #4af626;">
-            Upload Local Image (.img / .iso)
+            Upload Installer Image (.img / .iso)
             <input type="file" id="disk-upload" accept=".img,.iso,.bin">
         </label>
         <button id="boot-bios-btn">Boot BIOS Only</button>
@@ -234,27 +234,31 @@
                 screen_container: container,
                 bios: { url: `${BIOS_CDN}/seabios.bin` },
                 vga_bios: { url: `${BIOS_CDN}/vgabios.bin` },
-                // Boot order: Try Hard Drive (0x1) first, then CDROM (0x2), then Floppy (0x0) -> 0x213
+                // Boot order: Hard Drive (1) first, then Floppy (0) / CD (2) -> 0x201 or 0x213
                 boot_order: 0x213,
                 autostart: true,
             };
 
+            // ALWAYS provide an empty 512MB virtual hard drive (hda) so FreeDOS has a C: drive to partition & install to!
+            const hdaSize = 512 * 1024 * 1024;
+            config.hda = {
+                buffer: new ArrayBuffer(hdaSize)
+            };
+            logToScreen("Created blank 512MB virtual hard drive (hda) for C: installation.", "success");
+
             if (customBuffer) {
                 const sizeMB = (customBuffer.byteLength / (1024 * 1024)).toFixed(2);
-                updateStatus(`Booting image: ${fileName} (${sizeMB} MB)...`);
+                updateStatus(`Booting installer image: ${fileName} (${sizeMB} MB)...`);
                 
                 if (fileName.endsWith(".iso")) {
                     logToScreen("Mounting image as CD-ROM (cdrom)...", "info");
                     config.cdrom = { buffer: customBuffer };
-                } else if (customBuffer.byteLength > 2880 * 1024) {
-                    logToScreen("Mounting image (>2.88MB) as Hard Drive (hda)...", "info");
-                    config.hda = { buffer: customBuffer };
                 } else {
-                    logToScreen("Mounting image (<=2.88MB) as Floppy Disk (fda)...", "info");
+                    logToScreen("Mounting image as Floppy Disk (fda) installer...", "info");
                     config.fda = { buffer: customBuffer };
                 }
             } else {
-                updateStatus("Booting SeaBIOS (No disk attached)...");
+                updateStatus("Booting SeaBIOS (No installer attached)...");
             }
 
             try {
@@ -324,7 +328,7 @@
         window.onload = async () => {
             logToScreen("Page loaded. Verifying CDN binaries...", "info");
             await verifyExternalFiles();
-            logToScreen("Ready! Upload your disk image.", "success");
+            logToScreen("Ready! Upload your FreeDOS installer image.", "success");
         };
     </script>
 </body>
