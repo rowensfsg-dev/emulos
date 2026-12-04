@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Browser x86 OS Emulator</title>
+    <title>Browser x86 OS Emulator - Color Fix</title>
     <!-- Load v86 from jsDelivr CDN -->
     <script src="https://cdn.jsdelivr.net/npm/v86@latest/build/libv86.js"></script>
     <style>
@@ -67,13 +67,17 @@
             overflow: hidden;
             position: relative;
         }
-        /* Let v86 size its own 25 rows of spans naturally without clipping */
+        /* CRITICAL FIX: Force v86 span text to be visible green/white instead of black-on-black */
         #screen_container > div {
             white-space: pre;
             font-family: 'Courier New', Courier, monospace;
             font-size: 14px;
             line-height: 16px;
             padding: 8px;
+            background-color: #000 !important;
+        }
+        #screen_container > div span {
+            color: #00ff00 !important; /* Forces all emulator character spans to bright green */
         }
         #screen_container > canvas {
             display: block;
@@ -121,7 +125,7 @@
 <body>
 
     <h1>Web x86 OS Emulator</h1>
-    <p>Upload your disk image below or click "Boot BIOS Only" to test SeaBIOS text output.</p>
+    <p>Upload your disk image below or click "Boot BIOS Only" to test SeaBIOS.</p>
     
     <div id="status-bar">Status: Ready</div>
 
@@ -146,7 +150,6 @@
         <div class="console-header">
             <span>DEBUG CONSOLE</span>
             <div class="console-buttons">
-                <button id="screen-test-btn" style="padding: 2px 8px; font-size: 11px; background-color: #004400; border-color: #00ff00;">Screen Test</button>
                 <button id="inspect-screen" style="padding: 2px 8px; font-size: 11px;">Inspect Text</button>
                 <button id="copy-console" style="padding: 2px 8px; font-size: 11px;">Copy</button>
                 <button id="clear-console" style="padding: 2px 8px; font-size: 11px;">Clear</button>
@@ -190,15 +193,6 @@
             });
         });
 
-        document.getElementById("screen-test-btn").addEventListener("click", () => {
-            const container = document.getElementById("screen_container");
-            const textDiv = container.querySelector("div");
-            textDiv.style.color = "#00ff00";
-            textDiv.textContent = "SUCCESS! Screen text rendering works.\nClick 'Boot BIOS Only' next to test SeaBIOS.";
-            logToScreen("Screen Test executed.", "success");
-        });
-
-        // Dumps any actual non-blank characters currently inside v86's 25 screen rows
         document.getElementById("inspect-screen").addEventListener("click", () => {
             const container = document.getElementById("screen_container");
             const textDiv = container.querySelector("div");
@@ -207,11 +201,7 @@
             if (nonSpaceText.length > 0) {
                 logToScreen(`[INSPECT] Content: "${nonSpaceText}"`, "success");
             } else {
-                logToScreen(`[INSPECT] Screen buffer is 100% spaces (nothing printed by BIOS/OS yet).`, "warn");
-                if (textDiv.firstElementChild && textDiv.firstElementChild.firstElementChild) {
-                    const span = textDiv.firstElementChild.firstElementChild;
-                    logToScreen(`[INSPECT] Sample span style: "${span.getAttribute("style")}"`, "info");
-                }
+                logToScreen(`[INSPECT] Screen buffer is still 100% spaces.`, "warn");
             }
         });
 
@@ -283,7 +273,6 @@
                 emulator.add_listener("emulator-ready", () => logToScreen("EVENT: emulator-ready fired", "success"));
                 emulator.add_listener("emulator-started", () => logToScreen("EVENT: emulator-started fired", "success"));
                 emulator.add_listener("screen-set-size-text", (e) => logToScreen(`EVENT: Text mode size set to ${e[0]}x${e[1]}`, "success"));
-                emulator.add_listener("screen-set-size-graphical", (e) => logToScreen(`EVENT: Graphical mode size set to ${e[0]}x${e[1]}`, "success"));
                 emulator.add_listener("cpu-exception", (e) => logToScreen(`CPU EXCEPTION: ${JSON.stringify(e)}`, "error"));
 
                 let serialLine = "";
@@ -334,7 +323,7 @@
         window.onload = async () => {
             logToScreen("Page loaded. Verifying CDN files...", "info");
             await verifyExternalFiles();
-            logToScreen("Ready! Try 'Boot BIOS Only' first to see if SeaBIOS text appears.", "success");
+            logToScreen("Ready! Click 'Boot BIOS Only' to test text visibility.", "success");
         };
     </script>
 </body>
