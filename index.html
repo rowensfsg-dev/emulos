@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Browser x86 OS Emulator - Full Installer Support</title>
+    <title>Browser x86 OS Emulator - Direct Boot</title>
     <!-- Load v86 from jsDelivr npm CDN -->
     <script src="https://cdn.jsdelivr.net/npm/v86@latest/build/libv86.js"></script>
     <style>
@@ -122,7 +122,7 @@
 <body>
 
     <h1>Web x86 OS Emulator</h1>
-    <p>Upload your FreeDOS LiveCD ISO or boot image below. A 512MB virtual hard drive is attached for installation.</p>
+    <p>Upload a bootable hard disk image or floppy disk to run directly.</p>
     
     <div id="status-bar">Status: Ready</div>
 
@@ -234,23 +234,21 @@
                 screen_container: container,
                 bios: { url: `${BIOS_CDN}/seabios.bin` },
                 vga_bios: { url: `${BIOS_CDN}/vgabios.bin` },
-                boot_order: 0x213, // Try CD-ROM/Hard Drive first
+                boot_order: 0x123,
                 autostart: true,
             };
 
-            // Attach a 512MB virtual hard drive as C:
-            config.hda = { buffer: new ArrayBuffer(512 * 1024 * 1024) };
-            logToScreen("Attached 512MB virtual hard drive (hda).", "success");
-
             if (customBuffer) {
                 const sizeMB = (customBuffer.byteLength / (1024 * 1024)).toFixed(2);
-                updateStatus(`Loading image: ${fileName} (${sizeMB} MB)...`);
+                updateStatus(`Booting image: ${fileName} (${sizeMB} MB)...`);
                 
                 if (fileName.endsWith(".iso")) {
-                    logToScreen("Mounting ISO image as CD-ROM (cdrom)...", "info");
                     config.cdrom = { buffer: customBuffer };
+                } else if (customBuffer.byteLength > 2880 * 1024) {
+                    // Larger images mount directly as primary hard drive
+                    config.hda = { buffer: customBuffer };
                 } else {
-                    logToScreen("Mounting image as Floppy Disk (fda)...", "info");
+                    // Small images mount as floppy
                     config.fda = { buffer: customBuffer };
                 }
             } else {
@@ -324,7 +322,7 @@
         window.onload = async () => {
             logToScreen("Page loaded. Verifying CDN binaries...", "info");
             await verifyExternalFiles();
-            logToScreen("Ready! Upload your FreeDOS LiveCD ISO or floppy image.", "success");
+            logToScreen("Ready! Upload a disk image.", "success");
         };
     </script>
 </body>
