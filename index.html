@@ -3,7 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Browser x86 OS Emulator</title>
+    <title>Browser x86 OS Emulator - FreeDOS Complete Installer</title>
+    <!-- Load v86 from jsDelivr npm CDN -->
     <script src="https://cdn.jsdelivr.net/npm/v86@latest/build/libv86.js"></script>
     <style>
         body {
@@ -25,7 +26,7 @@
             margin-bottom: 15px;
             flex-wrap: wrap;
             justify-content: center;
-            max-width: 720px;
+            max-width: 750px;
         }
         button, .file-label {
             background-color: #252526;
@@ -99,21 +100,21 @@
 <body>
 
     <h1>Web x86 OS Emulator</h1>
-    <p>Includes an automatic 512MB virtual C: drive. Upload a Floppy (.img), CD-ROM (.iso), or both together for FreeDOS installation.</p>
+    <p>Mount Floppy (.img) + CD-ROM (.iso) together so the installer can locate and copy all package files to your 512MB C: drive.</p>
     
     <div id="status-bar">Status: Ready</div>
 
     <div class="controls">
         <label class="file-label" style="border-color: #4af626;">
-            1. Select Floppy / HDD (.img)
+            1. Select Boot Floppy (.img)
             <input type="file" id="floppy-upload" accept=".img,.bin">
         </label>
         <label class="file-label" style="border-color: #8be9fd;">
-            2. Select CD-ROM (.iso)
+            2. Select Packages CD-ROM (.iso)
             <input type="file" id="iso-upload" accept=".iso">
         </label>
-        <button id="start-btn" style="background-color: #1b4d1b; border-color: #4af626;">Boot / Restart</button>
-        <button id="boot-c-btn">Boot C: Drive Only</button>
+        <button id="start-btn" style="background-color: #1b4d1b; border-color: #4af626;">Start Installer VM</button>
+        <button id="boot-c-btn">Boot C: Drive (Post-Install)</button>
         <button id="ctrl-alt-del">Ctrl+Alt+Del</button>
         <button id="fullscreen-btn">Fullscreen</button>
     </div>
@@ -203,27 +204,23 @@
                 bios: { url: `${BIOS_CDN}/seabios.bin` },
                 vga_bios: { url: `${BIOS_CDN}/vgabios.bin` },
                 hda: { buffer: persistentHdaBuffer },
-                // Boot order: Floppy/CD first when installing, or HDD first when bootCOnly is true
                 boot_order: bootCOnly ? 0x123 : 0x321,
                 autostart: true,
             };
 
             if (!bootCOnly) {
                 if (floppyBuffer) {
-                    if (floppyBuffer.byteLength > 2880 * 1024) {
-                        logToScreen(`Mounting ${floppyName} as primary Hard Drive (hda)...`, "info");
-                        config.hda = { buffer: floppyBuffer };
-                    } else {
-                        logToScreen(`Mounting ${floppyName} as Floppy Drive (fda) + 512MB C: drive...`, "info");
-                        config.fda = { buffer: floppyBuffer };
-                    }
+                    logToScreen(`Mounting Floppy: ${floppyName}`, "info");
+                    config.fda = { buffer: floppyBuffer };
                 }
                 if (isoBuffer) {
-                    logToScreen(`Mounting ${isoName} as CD-ROM (cdrom)...`, "info");
+                    logToScreen(`Mounting CD-ROM: ${isoName} (Source for installation packages)`, "success");
                     config.cdrom = { buffer: isoBuffer };
+                } else {
+                    logToScreen("WARNING: No ISO selected. Package installation may fail if packages aren't on the floppy.", "warn");
                 }
             } else {
-                logToScreen("Booting directly from 512MB virtual C: drive (Floppy & CD ejected)...", "warn");
+                logToScreen("Booting directly from installed C: drive...", "success");
             }
 
             try {
@@ -251,8 +248,7 @@
             reader.onload = (ev) => {
                 floppyBuffer = ev.target.result;
                 floppyName = file.name;
-                logToScreen(`Loaded ${file.name} (${(floppyBuffer.byteLength / 1048576).toFixed(2)} MB)`, "success");
-                startEmulator(false);
+                logToScreen(`Loaded floppy: ${file.name} (${(floppyBuffer.byteLength / 1048576).toFixed(2)} MB)`, "success");
             };
             reader.readAsArrayBuffer(file);
         });
@@ -264,8 +260,7 @@
             reader.onload = (ev) => {
                 isoBuffer = ev.target.result;
                 isoName = file.name;
-                logToScreen(`Loaded ${file.name} (${(isoBuffer.byteLength / 1048576).toFixed(2)} MB)`, "success");
-                startEmulator(false);
+                logToScreen(`Loaded ISO: ${file.name} (${(isoBuffer.byteLength / 1048576).toFixed(2)} MB)`, "success");
             };
             reader.readAsArrayBuffer(file);
         });
@@ -282,7 +277,7 @@
 
         window.onload = async () => {
             await verifyExternalFiles();
-            logToScreen("Ready! Upload your .img and/or .iso file.", "success");
+            logToScreen("Ready! Select your Floppy and ISO files, then click 'Start Installer VM'.", "success");
         };
     </script>
 </body>
