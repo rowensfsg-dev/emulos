@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Browser x86 OS Emulator</title>
+    <title>Browser x86 OS Emulator - Screen Test</title>
     <!-- Load v86 from jsDelivr CDN -->
     <script src="https://cdn.jsdelivr.net/npm/v86@latest/build/libv86.js"></script>
     <style>
@@ -67,7 +67,6 @@
             overflow: hidden;
             position: relative;
         }
-        /* Fixed text screen styling so emulated text renders visibly */
         #screen_container > div {
             white-space: pre;
             font-family: 'Courier New', Courier, monospace;
@@ -126,8 +125,8 @@
 </head>
 <body>
 
-    <h1>Web x86 OS Emulator</h1>
-    <p>Upload your FreeDOS or custom disk image (.img / .iso) below to boot in your browser.</p>
+    <h1>Web x86 OS Emulator - Screen Test</h1>
+    <p>Upload your disk image below or use the Screen Test button to verify display rendering.</p>
     
     <div id="status-bar">Status: Ready</div>
 
@@ -146,11 +145,12 @@
         <canvas style="display: none;"></canvas>
     </div>
 
-    <!-- Built-in Debug Console -->
+    <!-- Built-in Debug Console with Test Button -->
     <div class="console-wrapper">
         <div class="console-header">
             <span>DEBUG CONSOLE</span>
             <div class="console-buttons">
+                <button id="screen-test-btn" style="padding: 2px 8px; font-size: 11px; background-color: #004400; border-color: #00ff00;">Screen Test</button>
                 <button id="inspect-screen" style="padding: 2px 8px; font-size: 11px;">Inspect</button>
                 <button id="copy-console" style="padding: 2px 8px; font-size: 11px;">Copy</button>
                 <button id="clear-console" style="padding: 2px 8px; font-size: 11px;">Clear</button>
@@ -194,12 +194,37 @@
             });
         });
 
+        // FORCE SCREEN TEST: Manually writes text and draws on the canvas to test rendering
+        document.getElementById("screen-test-btn").addEventListener("click", () => {
+            const container = document.getElementById("screen_container");
+            const textDiv = container.querySelector("div");
+            const canvas = container.querySelector("canvas");
+
+            // Test 1: Inject text into the text div
+            textDiv.textContent = "SUCCESS! Screen text rendering is working.\n\n" +
+                                  "If you see this green text, your CSS and DOM container are healthy.\n" +
+                                  "The emulator might still be silent if the image lacks an MBR boot sector.";
+
+            // Test 2: Draw a red test box on the hidden canvas and show it
+            canvas.style.display = "block";
+            canvas.width = 640;
+            canvas.height = 400;
+            const ctx = canvas.getContext("2d");
+            ctx.fillStyle = "#ff0000";
+            ctx.fillRect(50, 50, 200, 100);
+            ctx.fillStyle = "#ffffff";
+            ctx.font = "20px monospace";
+            ctx.fillText("Canvas Graphics Test", 60, 100);
+
+            logToScreen("Screen Test executed: Text and Canvas updated manually.", "success");
+        });
+
         document.getElementById("inspect-screen").addEventListener("click", () => {
             const container = document.getElementById("screen_container");
             const textDiv = container.querySelector("div");
             const canvas = container.querySelector("canvas");
-            logToScreen(`[INSPECT] Text children count: ${textDiv.children.length}, text length: ${textDiv.textContent.length}`, "warn");
-            logToScreen(`[INSPECT] Text content snippet: "${textDiv.textContent.trim().slice(0, 40)}"`, "warn");
+            logToScreen(`[INSPECT] Text children: ${textDiv.children.length}, text length: ${textDiv.textContent.length}`, "warn");
+            logToScreen(`[INSPECT] Canvas size: ${canvas.width}x${canvas.height}, display: ${getComputedStyle(canvas).display}`, "warn");
             if (emulator) {
                 logToScreen(`[INSPECT] Emulator running status: ${emulator.is_running()}`, "info");
             }
@@ -316,7 +341,7 @@
         window.onload = async () => {
             logToScreen("Page loaded. Verifying CDN files...", "info");
             await verifyExternalFiles();
-            logToScreen("Ready! Upload your disk image file to test.", "success");
+            logToScreen("Ready! Click 'Screen Test' to test display or upload your disk image.", "success");
         };
     </script>
 </body>
