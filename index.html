@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Browser x86 OS Emulator - Screen Test</title>
+    <title>Browser x86 OS Emulator</title>
     <!-- Load v86 from jsDelivr CDN -->
     <script src="https://cdn.jsdelivr.net/npm/v86@latest/build/libv86.js"></script>
     <style>
@@ -58,8 +58,8 @@
             display: none;
         }
         #screen_container {
-            width: 640px;
-            height: 400px;
+            min-width: 640px;
+            min-height: 400px;
             border: 3px solid #333;
             border-radius: 8px;
             background-color: #000;
@@ -67,18 +67,13 @@
             overflow: hidden;
             position: relative;
         }
+        /* Let v86 size its own 25 rows of spans naturally without clipping */
         #screen_container > div {
             white-space: pre;
             font-family: 'Courier New', Courier, monospace;
-            font-size: 15px;
-            line-height: 18px;
-            color: #00ff00 !important;
-            background-color: #000000;
-            padding: 10px;
-            width: 100%;
-            height: 100%;
-            box-sizing: border-box;
-            overflow: hidden;
+            font-size: 14px;
+            line-height: 16px;
+            padding: 8px;
         }
         #screen_container > canvas {
             display: block;
@@ -125,8 +120,8 @@
 </head>
 <body>
 
-    <h1>Web x86 OS Emulator - Screen Test</h1>
-    <p>Upload your disk image below or use the Screen Test button to verify display rendering.</p>
+    <h1>Web x86 OS Emulator</h1>
+    <p>Upload your disk image below or click "Boot BIOS Only" to test SeaBIOS text output.</p>
     
     <div id="status-bar">Status: Ready</div>
 
@@ -135,6 +130,7 @@
             Upload Local Image (.img / .iso)
             <input type="file" id="disk-upload" accept=".img,.iso,.bin">
         </label>
+        <button id="boot-bios-btn">Boot BIOS Only</button>
         <button id="fullscreen-btn">Fullscreen</button>
         <button id="ctrl-alt-del">Send Ctrl+Alt+Del</button>
     </div>
@@ -145,13 +141,13 @@
         <canvas style="display: none;"></canvas>
     </div>
 
-    <!-- Built-in Debug Console with Test Button -->
+    <!-- Built-in Debug Console -->
     <div class="console-wrapper">
         <div class="console-header">
             <span>DEBUG CONSOLE</span>
             <div class="console-buttons">
                 <button id="screen-test-btn" style="padding: 2px 8px; font-size: 11px; background-color: #004400; border-color: #00ff00;">Screen Test</button>
-                <button id="inspect-screen" style="padding: 2px 8px; font-size: 11px;">Inspect</button>
+                <button id="inspect-screen" style="padding: 2px 8px; font-size: 11px;">Inspect Text</button>
                 <button id="copy-console" style="padding: 2px 8px; font-size: 11px;">Copy</button>
                 <button id="clear-console" style="padding: 2px 8px; font-size: 11px;">Clear</button>
             </div>
@@ -194,39 +190,28 @@
             });
         });
 
-        // FORCE SCREEN TEST: Manually writes text and draws on the canvas to test rendering
         document.getElementById("screen-test-btn").addEventListener("click", () => {
             const container = document.getElementById("screen_container");
             const textDiv = container.querySelector("div");
-            const canvas = container.querySelector("canvas");
-
-            // Test 1: Inject text into the text div
-            textDiv.textContent = "SUCCESS! Screen text rendering is working.\n\n" +
-                                  "If you see this green text, your CSS and DOM container are healthy.\n" +
-                                  "The emulator might still be silent if the image lacks an MBR boot sector.";
-
-            // Test 2: Draw a red test box on the hidden canvas and show it
-            canvas.style.display = "block";
-            canvas.width = 640;
-            canvas.height = 400;
-            const ctx = canvas.getContext("2d");
-            ctx.fillStyle = "#ff0000";
-            ctx.fillRect(50, 50, 200, 100);
-            ctx.fillStyle = "#ffffff";
-            ctx.font = "20px monospace";
-            ctx.fillText("Canvas Graphics Test", 60, 100);
-
-            logToScreen("Screen Test executed: Text and Canvas updated manually.", "success");
+            textDiv.style.color = "#00ff00";
+            textDiv.textContent = "SUCCESS! Screen text rendering works.\nClick 'Boot BIOS Only' next to test SeaBIOS.";
+            logToScreen("Screen Test executed.", "success");
         });
 
+        // Dumps any actual non-blank characters currently inside v86's 25 screen rows
         document.getElementById("inspect-screen").addEventListener("click", () => {
             const container = document.getElementById("screen_container");
             const textDiv = container.querySelector("div");
-            const canvas = container.querySelector("canvas");
-            logToScreen(`[INSPECT] Text children: ${textDiv.children.length}, text length: ${textDiv.textContent.length}`, "warn");
-            logToScreen(`[INSPECT] Canvas size: ${canvas.width}x${canvas.height}, display: ${getComputedStyle(canvas).display}`, "warn");
-            if (emulator) {
-                logToScreen(`[INSPECT] Emulator running status: ${emulator.is_running()}`, "info");
+            const nonSpaceText = textDiv.textContent.replace(/\s+/g, " ").trim();
+            logToScreen(`[INSPECT] Non-blank characters found: ${nonSpaceText.length}`, "warn");
+            if (nonSpaceText.length > 0) {
+                logToScreen(`[INSPECT] Content: "${nonSpaceText}"`, "success");
+            } else {
+                logToScreen(`[INSPECT] Screen buffer is 100% spaces (nothing printed by BIOS/OS yet).`, "warn");
+                if (textDiv.firstElementChild && textDiv.firstElementChild.firstElementChild) {
+                    const span = textDiv.firstElementChild.firstElementChild;
+                    logToScreen(`[INSPECT] Sample span style: "${span.getAttribute("style")}"`, "info");
+                }
             }
         });
 
@@ -251,7 +236,7 @@
             }
         }
 
-        function startEmulator(customBuffer, fileName) {
+        function startEmulator(customBuffer = null, fileName = "") {
             if (typeof V86 === "undefined") {
                 logToScreen("CRITICAL: libv86.js not loaded.", "error");
                 return;
@@ -277,15 +262,18 @@
                 autostart: true,
             };
 
-            const sizeMB = (customBuffer.byteLength / (1024 * 1024)).toFixed(2);
-            updateStatus(`Booting image: ${fileName} (${sizeMB} MB)`);
-            
-            if (fileName.endsWith(".iso")) {
-                config.cdrom = { buffer: customBuffer };
-            } else if (customBuffer.byteLength > 2880 * 1024) {
-                config.hda = { buffer: customBuffer };
+            if (customBuffer) {
+                const sizeMB = (customBuffer.byteLength / (1024 * 1024)).toFixed(2);
+                updateStatus(`Booting image: ${fileName} (${sizeMB} MB)`);
+                if (fileName.endsWith(".iso")) {
+                    config.cdrom = { buffer: customBuffer };
+                } else if (customBuffer.byteLength > 2880 * 1024) {
+                    config.hda = { buffer: customBuffer };
+                } else {
+                    config.fda = { buffer: customBuffer };
+                }
             } else {
-                config.fda = { buffer: customBuffer };
+                updateStatus("Booting SeaBIOS with no disk attached...");
             }
 
             try {
@@ -295,6 +283,7 @@
                 emulator.add_listener("emulator-ready", () => logToScreen("EVENT: emulator-ready fired", "success"));
                 emulator.add_listener("emulator-started", () => logToScreen("EVENT: emulator-started fired", "success"));
                 emulator.add_listener("screen-set-size-text", (e) => logToScreen(`EVENT: Text mode size set to ${e[0]}x${e[1]}`, "success"));
+                emulator.add_listener("screen-set-size-graphical", (e) => logToScreen(`EVENT: Graphical mode size set to ${e[0]}x${e[1]}`, "success"));
                 emulator.add_listener("cpu-exception", (e) => logToScreen(`CPU EXCEPTION: ${JSON.stringify(e)}`, "error"));
 
                 let serialLine = "";
@@ -312,6 +301,10 @@
                 logToScreen("Exception during V86 instantiation: " + err.message, "error");
             }
         }
+
+        document.getElementById("boot-bios-btn").addEventListener("click", () => {
+            startEmulator();
+        });
 
         document.getElementById("disk-upload").addEventListener("change", function(e) {
             const file = e.target.files[0];
@@ -341,7 +334,7 @@
         window.onload = async () => {
             logToScreen("Page loaded. Verifying CDN files...", "info");
             await verifyExternalFiles();
-            logToScreen("Ready! Click 'Screen Test' to test display or upload your disk image.", "success");
+            logToScreen("Ready! Try 'Boot BIOS Only' first to see if SeaBIOS text appears.", "success");
         };
     </script>
 </body>
