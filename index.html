@@ -68,7 +68,6 @@
             position: relative;
             cursor: text;
         }
-        /* Child 0: v86 text-mode display */
         #screen_container > div {
             white-space: pre;
             font-family: 'Courier New', Courier, monospace;
@@ -77,7 +76,6 @@
             padding: 10px;
             color: #fff;
         }
-        /* Child 1: v86 graphical-mode display */
         #screen_container > canvas {
             display: block;
         }
@@ -124,7 +122,7 @@
 <body>
 
     <h1>Web x86 OS Emulator</h1>
-    <p>Upload your FreeDOS or custom disk image (.img / .iso) below, or click "Boot BIOS Only" to test SeaBIOS.</p>
+    <p>Upload your FreeDOS or custom disk image (.img / .iso) below.</p>
     
     <div id="status-bar">Status: Ready</div>
 
@@ -138,7 +136,6 @@
         <button id="ctrl-alt-del">Send Ctrl+Alt+Del</button>
     </div>
 
-    <!-- IMPORTANT: child 0 MUST be <div> and child 1 MUST be <canvas> -->
     <div id="screen_container" tabindex="0">
         <div></div>
         <canvas style="display: none;"></canvas>
@@ -160,7 +157,6 @@
         const statusBar = document.getElementById("status-bar");
         const debugConsole = document.getElementById("debug-console");
 
-        // npm package hosts build/v86.wasm; GitHub repo hosts bios/*.bin
         const BUILD_CDN = "https://cdn.jsdelivr.net/npm/v86@latest/build";
         const BIOS_CDN = "https://cdn.jsdelivr.net/gh/copy/v86@master/bios";
 
@@ -238,21 +234,27 @@
                 screen_container: container,
                 bios: { url: `${BIOS_CDN}/seabios.bin` },
                 vga_bios: { url: `${BIOS_CDN}/vgabios.bin` },
+                // Boot order: Try Hard Drive (0x1) first, then CDROM (0x2), then Floppy (0x0) -> 0x213
+                boot_order: 0x213,
                 autostart: true,
             };
 
             if (customBuffer) {
                 const sizeMB = (customBuffer.byteLength / (1024 * 1024)).toFixed(2);
                 updateStatus(`Booting image: ${fileName} (${sizeMB} MB)...`);
+                
                 if (fileName.endsWith(".iso")) {
+                    logToScreen("Mounting image as CD-ROM (cdrom)...", "info");
                     config.cdrom = { buffer: customBuffer };
                 } else if (customBuffer.byteLength > 2880 * 1024) {
+                    logToScreen("Mounting image (>2.88MB) as Hard Drive (hda)...", "info");
                     config.hda = { buffer: customBuffer };
                 } else {
+                    logToScreen("Mounting image (<=2.88MB) as Floppy Disk (fda)...", "info");
                     config.fda = { buffer: customBuffer };
                 }
             } else {
-                updateStatus("Booting SeaBIOS...");
+                updateStatus("Booting SeaBIOS (No disk attached)...");
             }
 
             try {
@@ -322,7 +324,7 @@
         window.onload = async () => {
             logToScreen("Page loaded. Verifying CDN binaries...", "info");
             await verifyExternalFiles();
-            logToScreen("Ready! Click 'Boot BIOS Only' or upload FD14BOOT.img.", "success");
+            logToScreen("Ready! Upload your disk image.", "success");
         };
     </script>
 </body>
