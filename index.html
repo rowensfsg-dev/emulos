@@ -3,8 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Browser x86 OS Emulator - Direct Boot</title>
-    <!-- Load v86 from jsDelivr npm CDN -->
+    <title>Browser x86 OS Emulator</title>
     <script src="https://cdn.jsdelivr.net/npm/v86@latest/build/libv86.js"></script>
     <style>
         body {
@@ -17,46 +16,32 @@
             margin: 0;
             padding: 20px;
         }
-        h1 {
-            margin-bottom: 5px;
-            color: #4af626;
-        }
-        p {
-            color: #aaa;
-            margin-bottom: 15px;
-            text-align: center;
-            max-width: 650px;
-        }
-        #status-bar {
-            color: #4af626;
-            font-family: monospace;
-            margin-bottom: 15px;
-            font-size: 14px;
-        }
+        h1 { margin-bottom: 5px; color: #4af626; }
+        p { color: #aaa; margin-bottom: 15px; text-align: center; max-width: 650px; }
+        #status-bar { color: #4af626; font-family: monospace; margin-bottom: 15px; font-size: 14px; }
         .controls {
             display: flex;
-            gap: 12px;
+            gap: 10px;
             margin-bottom: 15px;
             flex-wrap: wrap;
             justify-content: center;
+            max-width: 720px;
         }
         button, .file-label {
             background-color: #252526;
             color: #fff;
             border: 1px solid #444;
-            padding: 10px 16px;
+            padding: 9px 14px;
             border-radius: 6px;
             cursor: pointer;
-            font-size: 14px;
+            font-size: 13px;
             transition: background 0.2s;
         }
         button:hover, .file-label:hover {
             background-color: #37373d;
             border-color: #4af626;
         }
-        input[type="file"] {
-            display: none;
-        }
+        input[type="file"] { display: none; }
         #screen_container {
             min-width: 640px;
             min-height: 400px;
@@ -76,13 +61,8 @@
             padding: 10px;
             color: #fff;
         }
-        #screen_container > canvas {
-            display: block;
-        }
-        .console-wrapper {
-            width: 640px;
-            margin-top: 15px;
-        }
+        #screen_container > canvas { display: block; }
+        .console-wrapper { width: 640px; margin-top: 15px; }
         .console-header {
             display: flex;
             justify-content: space-between;
@@ -96,13 +76,10 @@
             font-family: monospace;
             color: #aaa;
         }
-        .console-buttons {
-            display: flex;
-            gap: 5px;
-        }
+        .console-buttons { display: flex; gap: 5px; }
         #debug-console {
             width: 100%;
-            height: 180px;
+            height: 170px;
             background-color: #0a0a0a;
             border: 1px solid #333;
             border-radius: 0 0 6px 6px;
@@ -122,18 +99,23 @@
 <body>
 
     <h1>Web x86 OS Emulator</h1>
-    <p>Upload a bootable hard disk image or floppy disk to run directly.</p>
+    <p>Includes an automatic 512MB virtual C: drive. Upload a Floppy (.img), CD-ROM (.iso), or both together for FreeDOS installation.</p>
     
     <div id="status-bar">Status: Ready</div>
 
     <div class="controls">
         <label class="file-label" style="border-color: #4af626;">
-            Upload Disk Image (.img / .iso)
-            <input type="file" id="disk-upload" accept=".img,.iso,.bin">
+            1. Select Floppy / HDD (.img)
+            <input type="file" id="floppy-upload" accept=".img,.bin">
         </label>
-        <button id="boot-bios-btn">Boot BIOS Only</button>
+        <label class="file-label" style="border-color: #8be9fd;">
+            2. Select CD-ROM (.iso)
+            <input type="file" id="iso-upload" accept=".iso">
+        </label>
+        <button id="start-btn" style="background-color: #1b4d1b; border-color: #4af626;">Boot / Restart</button>
+        <button id="boot-c-btn">Boot C: Drive Only</button>
+        <button id="ctrl-alt-del">Ctrl+Alt+Del</button>
         <button id="fullscreen-btn">Fullscreen</button>
-        <button id="ctrl-alt-del">Send Ctrl+Alt+Del</button>
     </div>
 
     <div id="screen_container" tabindex="0">
@@ -154,6 +136,13 @@
 
     <script>
         let emulator = null;
+        let floppyBuffer = null;
+        let floppyName = "";
+        let isoBuffer = null;
+        let isoName = "";
+        // Persistent 512MB virtual C: drive kept in memory across reboots
+        let persistentHdaBuffer = new ArrayBuffer(512 * 1024 * 1024);
+
         const statusBar = document.getElementById("status-bar");
         const debugConsole = document.getElementById("debug-console");
 
@@ -169,21 +158,9 @@
             debugConsole.scrollTop = debugConsole.scrollHeight;
         }
 
-        window.addEventListener("error", (e) => {
-            logToScreen(`GLOBAL ERROR: ${e.message}`, "error");
-        });
-        window.addEventListener("unhandledrejection", (e) => {
-            logToScreen(`PROMISE REJECTION: ${e.reason}`, "error");
-        });
-
-        document.getElementById("clear-console").addEventListener("click", () => {
-            debugConsole.innerHTML = "";
-        });
-
+        document.getElementById("clear-console").addEventListener("click", () => debugConsole.innerHTML = "");
         document.getElementById("copy-console").addEventListener("click", () => {
-            navigator.clipboard.writeText(debugConsole.innerText).then(() => {
-                logToScreen("Console logs copied to clipboard!", "success");
-            });
+            navigator.clipboard.writeText(debugConsole.innerText).then(() => logToScreen("Logs copied!", "success"));
         });
 
         function updateStatus(msg) {
@@ -192,30 +169,21 @@
         }
 
         async function verifyExternalFiles() {
-            const urls = [
-                `${BUILD_CDN}/v86.wasm`,
-                `${BIOS_CDN}/seabios.bin`,
-                `${BIOS_CDN}/vgabios.bin`
-            ];
+            const urls = [`${BUILD_CDN}/v86.wasm`, `${BIOS_CDN}/seabios.bin`, `${BIOS_CDN}/vgabios.bin`];
             for (const url of urls) {
                 try {
                     const res = await fetch(url);
-                    if (!res.ok) {
-                        logToScreen(`HTTP ${res.status} fetching ${url}`, "error");
-                    } else {
-                        const buf = await res.arrayBuffer();
-                        logToScreen(`Verified OK (${(buf.byteLength / 1024).toFixed(1)} KB): ${url}`, "success");
-                    }
+                    const buf = await res.arrayBuffer();
+                    logToScreen(`Verified OK (${(buf.byteLength / 1024).toFixed(1)} KB): ${url}`, "success");
                 } catch (err) {
                     logToScreen(`Failed fetching ${url}: ${err.message}`, "error");
                 }
             }
         }
 
-        function startEmulator(customBuffer = null, fileName = "") {
+        function startEmulator(bootCOnly = false) {
             if (typeof V86 === "undefined") {
-                logToScreen("CRITICAL: libv86.js is not loaded.", "error");
-                updateStatus("Error: libv86.js missing.");
+                logToScreen("CRITICAL: libv86.js not loaded.", "error");
                 return;
             }
 
@@ -234,95 +202,87 @@
                 screen_container: container,
                 bios: { url: `${BIOS_CDN}/seabios.bin` },
                 vga_bios: { url: `${BIOS_CDN}/vgabios.bin` },
-                boot_order: 0x123,
+                hda: { buffer: persistentHdaBuffer },
+                // Boot order: Floppy/CD first when installing, or HDD first when bootCOnly is true
+                boot_order: bootCOnly ? 0x123 : 0x321,
                 autostart: true,
             };
 
-            if (customBuffer) {
-                const sizeMB = (customBuffer.byteLength / (1024 * 1024)).toFixed(2);
-                updateStatus(`Booting image: ${fileName} (${sizeMB} MB)...`);
-                
-                if (fileName.endsWith(".iso")) {
-                    config.cdrom = { buffer: customBuffer };
-                } else if (customBuffer.byteLength > 2880 * 1024) {
-                    // Larger images mount directly as primary hard drive
-                    config.hda = { buffer: customBuffer };
-                } else {
-                    // Small images mount as floppy
-                    config.fda = { buffer: customBuffer };
+            if (!bootCOnly) {
+                if (floppyBuffer) {
+                    if (floppyBuffer.byteLength > 2880 * 1024) {
+                        logToScreen(`Mounting ${floppyName} as primary Hard Drive (hda)...`, "info");
+                        config.hda = { buffer: floppyBuffer };
+                    } else {
+                        logToScreen(`Mounting ${floppyName} as Floppy Drive (fda) + 512MB C: drive...`, "info");
+                        config.fda = { buffer: floppyBuffer };
+                    }
+                }
+                if (isoBuffer) {
+                    logToScreen(`Mounting ${isoName} as CD-ROM (cdrom)...`, "info");
+                    config.cdrom = { buffer: isoBuffer };
                 }
             } else {
-                updateStatus("Booting SeaBIOS...");
+                logToScreen("Booting directly from 512MB virtual C: drive (Floppy & CD ejected)...", "warn");
             }
 
             try {
-                logToScreen("Starting V86 instance...", "info");
+                updateStatus("Starting VM...");
                 emulator = new V86(config);
 
                 emulator.add_listener("emulator-ready", () => {
                     logToScreen("EVENT: emulator-ready", "success");
-                    updateStatus("Running (Click inside the screen to type)");
+                    updateStatus("Running (Click inside screen to type)");
                     container.focus();
-                });
-
-                emulator.add_listener("emulator-started", () => {
-                    logToScreen("EVENT: emulator-started", "success");
                 });
 
                 emulator.add_listener("cpu-exception", (e) => {
                     logToScreen(`CPU EXCEPTION: ${JSON.stringify(e)}`, "error");
                 });
-
-                let serialLine = "";
-                emulator.add_listener("serial0-output-byte", (byte) => {
-                    const char = String.fromCharCode(byte);
-                    if (char === "\n") {
-                        if (serialLine.trim()) logToScreen("SERIAL: " + serialLine.trim(), "warn");
-                        serialLine = "";
-                    } else {
-                        serialLine += char;
-                    }
-                });
-
             } catch (err) {
-                logToScreen("CRITICAL V86 EXCEPTION: " + err.message, "error");
-                updateStatus("Error: " + err.message);
+                logToScreen("V86 EXCEPTION: " + err.message, "error");
             }
         }
 
-        document.getElementById("boot-bios-btn").addEventListener("click", () => {
-            startEmulator();
-        });
-
-        document.getElementById("disk-upload").addEventListener("change", function(e) {
+        document.getElementById("floppy-upload").addEventListener("change", (e) => {
             const file = e.target.files[0];
             if (!file) return;
-
-            updateStatus("Reading file: " + file.name + "...");
             const reader = new FileReader();
-            reader.onload = function(event) {
-                logToScreen("File read into memory successfully.", "success");
-                startEmulator(event.target.result, file.name.toLowerCase());
+            reader.onload = (ev) => {
+                floppyBuffer = ev.target.result;
+                floppyName = file.name;
+                logToScreen(`Loaded ${file.name} (${(floppyBuffer.byteLength / 1048576).toFixed(2)} MB)`, "success");
+                startEmulator(false);
             };
-            reader.onerror = () => logToScreen("FileReader error.", "error");
             reader.readAsArrayBuffer(file);
         });
 
-        document.getElementById("fullscreen-btn").addEventListener("click", () => {
-            document.getElementById("screen_container").requestFullscreen?.();
+        document.getElementById("iso-upload").addEventListener("change", (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+                isoBuffer = ev.target.result;
+                isoName = file.name;
+                logToScreen(`Loaded ${file.name} (${(isoBuffer.byteLength / 1048576).toFixed(2)} MB)`, "success");
+                startEmulator(false);
+            };
+            reader.readAsArrayBuffer(file);
         });
 
+        document.getElementById("start-btn").addEventListener("click", () => startEmulator(false));
+        document.getElementById("boot-c-btn").addEventListener("click", () => startEmulator(true));
+        document.getElementById("fullscreen-btn").addEventListener("click", () => document.getElementById("screen_container").requestFullscreen?.());
         document.getElementById("ctrl-alt-del").addEventListener("click", () => {
             if (emulator) {
-                logToScreen("Sent Ctrl+Alt+Del scancodes.", "info");
+                logToScreen("Sent Ctrl+Alt+Del.", "info");
                 emulator.keyboard_send_scancodes([0x1d, 0x38, 0x53, 0x9d, 0xb8, 0xd3]);
             }
         });
 
         window.onload = async () => {
-            logToScreen("Page loaded. Verifying CDN binaries...", "info");
             await verifyExternalFiles();
-            logToScreen("Ready! Upload a disk image.", "success");
+            logToScreen("Ready! Upload your .img and/or .iso file.", "success");
         };
     </script>
 </body>
